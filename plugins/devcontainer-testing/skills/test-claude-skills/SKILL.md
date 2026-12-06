@@ -247,6 +247,33 @@ devcontainer exec --workspace-folder . tmux send-keys -t claude-test 'claude --d
 sleep 5
 ```
 
+**Required: reinstall, don't just restart, whenever plugin files changed since the last install.**
+
+Claude Code caches an installed plugin by its version string, not by file
+content. A restart alone reloads whatever is currently cached under that
+version — it does **not** pick up new plugin file contents unless the
+version string itself changed. In the consuming repo's convention, a plugin
+gets at most one version bump per PR regardless of commit count, so a later
+edit to the same plugin's files within that same PR leaves the version
+string unchanged. If you only restart at that point, the behavioral test
+runs against the stale, previously-installed copy and silently reports a
+false pass for code that is not what will actually ship.
+
+So before trusting any behavioral test result, confirm the installed
+plugin's content matches the current checkout — do not assume a restart is
+enough:
+
+- If the plugin's files changed since the last install/update step —
+  whether or not the version string changed — reinstall it via the
+  `/plugin` UI (uninstall it, then install it again, or use the `u` update
+  action from the Marketplaces tab), **then** restart Claude as above.
+- Only skip the reinstall when nothing in the plugin's files has changed
+  since the install you are currently testing against.
+
+Skipping this step is not a shortcut — it produces false-pass results, since
+the test would be exercising stale plugin code instead of the current
+checkout.
+
 ## Plugin Schema Requirements
 
 Common issues with plugin.json:
@@ -266,6 +293,9 @@ Common issues with plugin.json:
    ```
 
 3. **Bump version** when making changes - Claude caches plugins by version.
+   A version bump alone does not guarantee the installed copy is current —
+   see the required reinstall-verification step in "4. Restart Claude after
+   plugin changes" above.
 
 ## Important Notes
 
