@@ -7,6 +7,12 @@ description: Test Claude Code plugins, hooks, and skills in an isolated devconta
 
 Claude Code plugins and hooks must be tested in an isolated environment with a real Claude Code instance. Use devcontainers for this.
 
+This skill covers testing in a devcontainer. If you cannot use one (for example
+on Claude Code web or another separate VM), do not skip the live check and do
+not run it in your own implementing session: see "Live verification of plugin
+behaviour" in `private-claude-plugins/CLAUDE.md` of the ai-dev repository for
+what to do instead.
+
 ## Setup
 
 ### 1. Create devcontainer configuration

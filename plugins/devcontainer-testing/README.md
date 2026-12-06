@@ -13,6 +13,11 @@ Installs the `test-claude-skills` skill, which documents how to:
 - Wait for Claude responses reliably
 - Debug hook execution
 
+This plugin covers the devcontainer case only. Where live plugin verification
+must happen when there is no devcontainer is defined in
+`private-claude-plugins/CLAUDE.md` of the ai-dev repository, under "Live
+verification of plugin behaviour".
+
 ## Installation
 
 Install via the Claude Code plugin marketplace.
