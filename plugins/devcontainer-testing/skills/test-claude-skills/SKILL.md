@@ -7,11 +7,27 @@ description: Test Claude Code plugins, hooks, and skills in an isolated devconta
 
 Claude Code plugins and hooks must be tested in an isolated environment with a real Claude Code instance. Use devcontainers for this.
 
-This skill covers testing in a devcontainer. If you cannot use one (for example
-on Claude Code web or another separate VM), do not skip the live check and do
-not run it in your own implementing session: see "Live verification of plugin
-behaviour" in `private-claude-plugins/CLAUDE.md` of the ai-dev repository for
-what to do instead.
+This skill covers testing in a devcontainer: every command below runs through
+`devcontainer exec`, so none of it applies where there is no devcontainer.
+
+**If you cannot use one** (for example on Claude Code web or another separate
+VM), do not skip the live check, and do not run it in your own implementing
+session, which cannot reliably observe its own hooks. Instead:
+
+- Launch a second Claude Code copy that loads the plugin under test, and
+  observe the behaviour in that copy's own session. Capture evidence the
+  plugin produced itself — a hook's own log, or the real arguments a wrapped
+  command received — rather than the copy's account of what it saw, which can
+  be wrong even when the plugin worked. If plugin files changed since that
+  copy last installed them, reinstall first: Claude Code caches plugins by
+  version string.
+- If you cannot launch a second copy either, ask the user to run it locally.
+  Name exactly what to run and what to look for, and treat the work as
+  unfinished until they report back.
+
+In the ai-dev repository, "Live verification of plugin behaviour" in
+`private-claude-plugins/CLAUDE.md` states this as repo policy, with the
+reporting requirements that go with it.
 
 ## Setup
 
