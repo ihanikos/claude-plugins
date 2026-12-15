@@ -34,7 +34,13 @@ min-file-size = 0
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0.0",
+    "coverage>=7.10.6",
 ]
+
+[tool.coverage.run]
+relative_files = true
+source = ["plugins"]
+patch = ["subprocess"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
