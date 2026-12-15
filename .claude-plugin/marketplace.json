@@ -20,7 +20,7 @@
     {
       "name": "oh-no-claudecode",
       "description": "LLM-as-judge behavior monitoring for Claude Code — blocks deviations, detects workarounds, suggests next actions",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": {
         "name": "ihanikos"
       },

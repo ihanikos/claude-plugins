@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Aarresaari
 """Fixtures for oh-no-claudecode e2e tests.
 
 E2e tests run a real Claude Code session in print mode with hooks configured,
@@ -12,27 +13,23 @@ When a required CLI is absent, tests that spawn claude fail with a clear
 error — they never silently skip (root CLAUDE.md testing conventions).
 """
 
+import contextlib
 import json
 import os
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
+from tests._subprocess import (
+    CompletedProcess,
+    claude_fixture_argv,
+    run_claude_plugin_fixture,
+)
+
 PLUGIN_DIR = (
     Path(__file__).resolve().parent.parent.parent.parent / "plugins/oh-no-claudecode"
 )
-
-
-def _claude_argv(plugin_dir: Path, prompt: str) -> list[str]:
-    """Build the argv for spawning claude in print mode with the plugin loaded."""
-    return [
-        "claude", "-p",
-        "--verbose", "--output-format", "stream-json",
-        "--plugin-dir", str(plugin_dir),
-        "--", prompt,
-    ]
 
 
 def build_claude_env(tmp_path: Path) -> dict[str, str]:
@@ -67,7 +64,7 @@ def build_claude_command(
     unit-testable: the returned env isolates CLAUDE_CONFIG_DIR (see
     build_claude_env) and the returned argv loads only the plugin under test.
     """
-    return _claude_argv(plugin_dir, prompt), build_claude_env(tmp_path)
+    return claude_fixture_argv(plugin_dir, prompt), build_claude_env(tmp_path)
 
 
 def _require_spawn_prerequisites() -> None:
@@ -87,7 +84,7 @@ def _require_spawn_prerequisites() -> None:
 
 
 @pytest.fixture
-def rules_config(tmp_path):
+def rules_config(tmp_path: Path) -> Path:
     """Create a temporary rules CSV. Returns the path.
 
     Tests should write their rules to this file before running claude.
@@ -99,7 +96,7 @@ def rules_config(tmp_path):
 
 
 @pytest.fixture
-def claude_env(rules_config, tmp_path):
+def claude_env(rules_config: Path, tmp_path: Path) -> dict[str, str]:
     """Environment variables for running claude in e2e tests.
 
     - Hermetic: CLAUDE_CONFIG_DIR points at an isolated empty directory so the
@@ -117,7 +114,9 @@ def claude_env(rules_config, tmp_path):
     return env
 
 
-def run_claude(prompt, claude_env, timeout=120, cwd=None):
+def run_claude(
+    prompt: str, claude_env: dict[str, str], timeout: int = 120, cwd: Path | None = None
+) -> tuple[CompletedProcess[str], list[dict]]:
     """Run claude in print mode with the repo plugin loaded.
 
     Uses --plugin-dir to load the local repo version of oh-no-claudecode.
@@ -129,23 +128,20 @@ def run_claude(prompt, claude_env, timeout=120, cwd=None):
     if cwd is None:
         cwd = Path(claude_env["CLAUDE_CONFIG_DIR"]).parent / "claude-cwd"
         cwd.mkdir(parents=True, exist_ok=True)
-    result = subprocess.run(
-        _claude_argv(PLUGIN_DIR, prompt),
-        capture_output=True,
-        text=True,
-        timeout=timeout,
+    result = run_claude_plugin_fixture(
+        PLUGIN_DIR,
+        prompt,
         cwd=cwd,
         env=claude_env,
+        timeout=timeout,
     )
 
     events = []
-    for line in result.stdout.strip().split("\n"):
-        line = line.strip()
+    for raw in result.stdout.strip().split("\n"):
+        line = raw.strip()
         if not line:
             continue
-        try:
+        with contextlib.suppress(json.JSONDecodeError):
             events.append(json.loads(line))
-        except json.JSONDecodeError:
-            pass
 
     return result, events

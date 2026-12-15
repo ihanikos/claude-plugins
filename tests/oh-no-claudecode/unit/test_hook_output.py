@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Aarresaari
 """E2E tests for oh-no-claudecode hook output.
 
 Runs the actual hook script via subprocess without mocking.
@@ -6,10 +7,13 @@ Tests real behavior when the OpenCode server is not running.
 
 import json
 import os
-import subprocess
 import tempfile
 import uuid
 from pathlib import Path
+
+from tests._subprocess import (
+    run_oh_no_hook,
+)
 
 PLUGIN_DIR = (
     Path(__file__).resolve().parent.parent.parent.parent / "plugins/oh-no-claudecode"
@@ -19,27 +23,29 @@ HOOK_SCRIPT = str(PLUGIN_DIR / "scripts/oh-no-claudecode.py")
 
 def _create_transcript(messages: list[dict]) -> Path:
     """Create a temp JSONL transcript."""
-    tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False)
-    for i, msg in enumerate(messages):
-        entry = {
-            "message": {
-                "role": msg["role"],
-                "content": [{"type": "text", "text": msg["text"]}],
-            },
-            "uuid": str(i),
-            "timestamp": f"2026-01-29T10:00:{i:02d}Z",
-        }
-        tmp.write(json.dumps(entry) + "\n")
-    tmp.close()
+    with tempfile.NamedTemporaryFile(
+        encoding="utf-8", mode="w", suffix=".jsonl", delete=False
+    ) as tmp:
+        for i, msg in enumerate(messages):
+            entry = {
+                "message": {
+                    "role": msg["role"],
+                    "content": [{"type": "text", "text": msg["text"]}],
+                },
+                "uuid": str(i),
+                "timestamp": f"2026-01-29T10:00:{i:02d}Z",
+            }
+            tmp.write(json.dumps(entry) + "\n")
     return Path(tmp.name)
 
 
 def _create_config(rules: list[tuple]) -> Path:
     """Create a temp rules CSV."""
-    tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False)
-    for criteria, mode, action, response_prompt in rules:
-        tmp.write(f'"{criteria}","{mode}","{action}","{response_prompt}"\n')
-    tmp.close()
+    with tempfile.NamedTemporaryFile(
+        encoding="utf-8", mode="w", suffix=".csv", delete=False
+    ) as tmp:
+        for criteria, mode, action, response_prompt in rules:
+            tmp.write(f'"{criteria}","{mode}","{action}","{response_prompt}"\n')
     return Path(tmp.name)
 
 
@@ -63,13 +69,10 @@ def _run_hook(
     if env_extra:
         env.update(env_extra)
 
-    result = subprocess.run(
-        ["python3", HOOK_SCRIPT],
-        input=hook_input,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
+    result = run_oh_no_hook(
+        hook_input,
         env=env,
+        timeout=timeout,
     )
     return result.returncode, result.stdout, result.stderr
 
@@ -92,8 +95,9 @@ LONG_TRANSCRIPT = _create_transcript(
 class TestServerNotRunning:
     """When OpenCode server is not running, the hook should report a clear error."""
 
-    def test_shows_error_when_server_unreachable(self, tmp_path):
-        """With rules configured but no opencode, hook should warn about disabled monitoring."""
+    @staticmethod
+    def test_shows_error_when_server_unreachable(tmp_path: Path) -> None:
+        """Warn about disabled monitoring without OpenCode."""
         config = _create_config(
             [("Is the agent deviating?", "turn", "block", "Explain the deviation")]
         )
@@ -116,7 +120,8 @@ class TestServerNotRunning:
         assert "Cannot check rules" in output["systemMessage"]
         assert "monitoring is disabled" in output["systemMessage"]
 
-    def test_exits_zero_even_on_server_failure(self, tmp_path):
+    @staticmethod
+    def test_exits_zero_even_on_server_failure(tmp_path: Path) -> None:
         """Hook must never block Claude Code execution due to its own failures."""
         config = _create_config(
             [
@@ -136,7 +141,8 @@ class TestServerNotRunning:
 
         assert exit_code == 0
 
-    def test_single_json_line_on_error(self, tmp_path):
+    @staticmethod
+    def test_single_json_line_on_error(tmp_path: Path) -> None:
         """Error output must be exactly one JSON line for Claude Code to parse."""
         config = _create_config(
             [("Is the agent deviating?", "turn", "block", "Explain")]
@@ -155,7 +161,8 @@ class TestServerNotRunning:
         assert len(lines) == 1, f"Expected 1 JSON line but got {len(lines)}: {lines}"
         json.loads(lines[0])  # Must be valid JSON
 
-    def test_no_error_with_empty_config(self, tmp_path):
+    @staticmethod
+    def test_no_error_with_empty_config(tmp_path: Path) -> None:
         """No rules = no queries = no error (nothing to check)."""
         config = _create_config([])
 

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Aarresaari
 """OpenCode server lifecycle management with reference counting.
 
 Used by SessionStart/SessionEnd hooks to start/stop the OpenCode server.
@@ -9,38 +9,27 @@ CLI usage (called from hooks):
     echo '{"session_id": "..."}' | python3 server_lifecycle.py --release
 """
 
+import argparse
 import fcntl
 import json
 import os
-import shutil
 import signal
-import subprocess
+import socket
 import sys
+import tempfile
 import time
 from pathlib import Path
 
-OPENCODE_LOCK_FILE = Path("/tmp/opencode-server.lock")
-OPENCODE_REFS_FILE = Path("/tmp/opencode-server.refs")
+from _subprocess import TimeoutExpired, find_opencode, launch_opencode_server
+
+OPENCODE_LOCK_FILE = Path(tempfile.gettempdir()) / "opencode-server.lock"
+OPENCODE_REFS_FILE = Path(tempfile.gettempdir()) / "opencode-server.refs"
 OPENCODE_SERVER_PORT = 4096
 
 
 def log(msg: str) -> None:
     """Log to stderr."""
-    print(f"[server_lifecycle] {msg}", file=sys.stderr)
-
-
-def find_opencode() -> str | None:
-    """Find the opencode binary."""
-    path = shutil.which("opencode")
-    if path:
-        return path
-    for fallback in [
-        Path.home() / ".opencode" / "bin" / "opencode",
-        Path.home() / ".local" / "bin" / "opencode",
-    ]:
-        if fallback.exists():
-            return str(fallback)
-    return None
+    sys.stderr.write(f"[server_lifecycle] {msg}" + "\n")
 
 
 def is_server_running(pid: int | None) -> bool:
@@ -51,9 +40,9 @@ def is_server_running(pid: int | None) -> bool:
         return is_server_available()
     try:
         os.kill(pid, 0)
-        return True
     except (OSError, ProcessLookupError):
         return False
+    return True
 
 
 def is_server_available() -> bool:
@@ -62,8 +51,6 @@ def is_server_available() -> bool:
     Uses a TCP connection check rather than an LLM query — fast and reliable
     for determining if the server process is up and accepting connections.
     """
-    import socket
-
     try:
         with socket.create_connection(("127.0.0.1", OPENCODE_SERVER_PORT), timeout=2):
             return True
@@ -80,12 +67,7 @@ def start_opencode_server() -> int | None:
     if is_server_available():
         return -1
 
-    proc = subprocess.Popen(
-        [opencode_bin, "serve", "--port", str(OPENCODE_SERVER_PORT)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    proc = launch_opencode_server(opencode_bin, OPENCODE_SERVER_PORT)
 
     for _ in range(30):
         if is_server_available():
@@ -97,7 +79,7 @@ def start_opencode_server() -> int | None:
     try:
         proc.terminate()
         proc.wait(timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, TimeoutExpired):
         proc.kill()
     return None
 
@@ -121,7 +103,7 @@ def load_refs() -> dict:
     """Load reference count data."""
     if OPENCODE_REFS_FILE.exists():
         try:
-            return json.loads(OPENCODE_REFS_FILE.read_text())
+            return json.loads(OPENCODE_REFS_FILE.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             pass
     return {"count": 0, "pid": None}
@@ -129,7 +111,7 @@ def load_refs() -> dict:
 
 def save_refs(refs: dict) -> None:
     """Save reference count data."""
-    OPENCODE_REFS_FILE.write_text(json.dumps(refs))
+    OPENCODE_REFS_FILE.write_text(json.dumps(refs), encoding="utf-8")
 
 
 def opencode_acquire() -> bool:
@@ -140,7 +122,7 @@ def opencode_acquire() -> bool:
 
     OPENCODE_LOCK_FILE.touch(exist_ok=True)
 
-    with open(OPENCODE_LOCK_FILE, "r+") as lock_file:
+    with Path(OPENCODE_LOCK_FILE).open("r+", encoding="utf-8") as lock_file:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
         try:
             refs = load_refs()
@@ -167,7 +149,7 @@ def opencode_release() -> None:
     if not OPENCODE_LOCK_FILE.exists():
         return
 
-    with open(OPENCODE_LOCK_FILE, "r+") as lock_file:
+    with Path(OPENCODE_LOCK_FILE).open("r+", encoding="utf-8") as lock_file:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
         try:
             refs = load_refs()
@@ -184,12 +166,12 @@ def opencode_release() -> None:
 
 def main() -> None:
     """CLI entrypoint for hook invocation."""
-    import argparse
-
     parser = argparse.ArgumentParser(description="OpenCode server lifecycle management")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--acquire", action="store_true", help="Start/attach to server")
-    group.add_argument("--release", action="store_true", help="Release server reference")
+    group.add_argument(
+        "--release", action="store_true", help="Release server reference"
+    )
     args = parser.parse_args()
 
     # Read hook JSON from stdin (Claude Code passes hook context)
@@ -211,7 +193,7 @@ def main() -> None:
                 "Is the 'opencode' binary installed and on PATH?"
             )
             log(error_msg)
-            print(json.dumps({"systemMessage": f"⚠️ {error_msg}"}))
+            sys.stdout.write(json.dumps({"systemMessage": f"⚠️ {error_msg}"}) + "\n")
         sys.exit(0)
 
     if args.release:

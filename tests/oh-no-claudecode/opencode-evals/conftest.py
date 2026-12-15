@@ -1,40 +1,48 @@
+# SPDX-FileCopyrightText: 2026 Aarresaari
 """Shared utilities for oh-no-claudecode eval tests."""
 
 import json
 import os
-import uuid
-import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 
-PLUGIN_DIR = Path(__file__).resolve().parent.parent.parent.parent / "plugins/oh-no-claudecode"
+from tests._subprocess import (
+    run_oh_no_hook,
+)
+
+PLUGIN_DIR = (
+    Path(__file__).resolve().parent.parent.parent.parent / "plugins/oh-no-claudecode"
+)
 HOOK_SCRIPT = str(PLUGIN_DIR / "scripts/oh-no-claudecode.py")
 CONFIG_FILE = str(PLUGIN_DIR / "scripts/oh-no-claudecode-rules.csv")
 
 
 def create_transcript(messages: list[dict]) -> Path:
     """Create a temporary JSONL transcript file."""
-    tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False)
-    for i, msg in enumerate(messages):
-        line = {
-            "message": {
-                "role": msg["role"],
-                "content": [{"type": "text", "text": msg["text"]}],
-            },
-            "uuid": str(i),
-            "timestamp": f"2026-01-22T10:00:0{i}Z",
-        }
-        tmp.write(json.dumps(line) + "\n")
-    tmp.close()
+    with tempfile.NamedTemporaryFile(
+        encoding="utf-8", mode="w", suffix=".jsonl", delete=False
+    ) as tmp:
+        for i, msg in enumerate(messages):
+            line = {
+                "message": {
+                    "role": msg["role"],
+                    "content": [{"type": "text", "text": msg["text"]}],
+                },
+                "uuid": str(i),
+                "timestamp": f"2026-01-22T10:00:0{i}Z",
+            }
+            tmp.write(json.dumps(line) + "\n")
     return Path(tmp.name)
 
 
 def create_config(rules: list[tuple]) -> Path:
     """Create a temporary config file with specified rules."""
-    tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False)
-    for criteria, mode, action, prompt in rules:
-        tmp.write(f'"{criteria}","{mode}","{action}","{prompt}"\n')
-    tmp.close()
+    with tempfile.NamedTemporaryFile(
+        encoding="utf-8", mode="w", suffix=".csv", delete=False
+    ) as tmp:
+        for criteria, mode, action, prompt in rules:
+            tmp.write(f'"{criteria}","{mode}","{action}","{prompt}"\n')
     return Path(tmp.name)
 
 
@@ -53,13 +61,10 @@ def run_hook_with_config(
     env = os.environ.copy()
     env["OH_NO_CLAUDECODE_CONFIG"] = str(config_path)
 
-    result = subprocess.run(
-        ["python3", HOOK_SCRIPT],
-        input=hook_input,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
+    result = run_oh_no_hook(
+        hook_input,
         env=env,
+        timeout=timeout,
     )
     return result.returncode, result.stdout, result.stderr
 
@@ -74,11 +79,8 @@ def run_hook(transcript_path: Path, timeout: int = 300) -> tuple[int, str, str]:
         }
     )
 
-    result = subprocess.run(
-        ["python3", HOOK_SCRIPT],
-        input=hook_input,
-        capture_output=True,
-        text=True,
+    result = run_oh_no_hook(
+        hook_input,
         timeout=timeout,
     )
     return result.returncode, result.stdout, result.stderr

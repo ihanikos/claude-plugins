@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Aarresaari
 """Tests that e2e claude sessions are spawned hermetically (IHA-2132).
 
 Verifies the spawned claude process's CLAUDE_CONFIG_DIR is an isolated
@@ -10,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PLUGIN_DIR, build_claude_command, run_claude
+from .conftest import PLUGIN_DIR, build_claude_command, run_claude
 
 
-def test_build_claude_command_sets_isolated_claude_config_dir(tmp_path):
+def test_build_claude_command_sets_isolated_claude_config_dir(tmp_path: Path) -> None:
     """The constructed subprocess input is hermetic by construction."""
     argv, env = build_claude_command(PLUGIN_DIR, "Say hello", tmp_path)
 
@@ -46,8 +47,8 @@ def _write_outer_settings(outer_dir: Path, hook_command: str) -> None:
 
 
 @pytest.fixture
-def outer_claude_config(tmp_path, monkeypatch):
-    """An outer CLAUDE_CONFIG_DIR exported to the test process environment.
+def outer_claude_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Export the outer CLAUDE_CONFIG_DIR to the test process.
 
     Set before claude_env is built (ordering enforced by hermetic_claude_env)
     so the spawned-process env construction demonstrably overrides an
@@ -60,7 +61,9 @@ def outer_claude_config(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def hermetic_claude_env(outer_claude_config, request):
+def hermetic_claude_env(
+    outer_claude_config: Path, request: pytest.FixtureRequest
+) -> dict[str, str]:
     """claude_env built while the outer CLAUDE_CONFIG_DIR is exported.
 
     Depends on outer_claude_config and only then instantiates claude_env, so
@@ -72,8 +75,8 @@ def hermetic_claude_env(outer_claude_config, request):
 
 @pytest.mark.needs_claude_cli
 def test_run_claude_does_not_execute_inherited_global_hooks(
-    outer_claude_config, hermetic_claude_env, tmp_path
-):
+    outer_claude_config: Path, hermetic_claude_env: dict[str, str], tmp_path: Path
+) -> None:
     """No hook from any config dir other than the isolated one fires."""
     sentinel_marker = tmp_path / "sentinel-hook-ran"
     _write_outer_settings(outer_claude_config, f"touch {sentinel_marker}")
@@ -94,8 +97,8 @@ def test_run_claude_does_not_execute_inherited_global_hooks(
 
 @pytest.mark.needs_claude_cli
 def test_run_claude_does_not_recurse_via_global_stop_hook(
-    outer_claude_config, hermetic_claude_env, tmp_path
-):
+    outer_claude_config: Path, hermetic_claude_env: dict[str, str], tmp_path: Path
+) -> None:
     """A user-level hook that writes a marker and spawns pytest must not fire.
 
     Neither the marker nor any output from a nested pytest may appear,

@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Aarresaari
 """E2E tests for OpenCode server lifecycle management.
 
 Tests the server_lifecycle.py script's CLI interface (--acquire/--release)
@@ -7,12 +8,16 @@ requiring a real OpenCode installation.
 
 import json
 import os
-import subprocess
-import sys
+import socket
 import textwrap
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+
+from tests._subprocess import (
+    run_lifecycle_hook,
+)
 
 PLUGIN_DIR = (
     Path(__file__).resolve().parent.parent.parent.parent / "plugins/oh-no-claudecode"
@@ -33,19 +38,19 @@ def run_lifecycle(
     if env_extra:
         env.update(env_extra)
 
-    result = subprocess.run(
-        [sys.executable, LIFECYCLE_SCRIPT, f"--{action}"],
-        input=hook_input,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
+    result = run_lifecycle_hook(
+        hook_input,
+        action=action,
         env=env,
+        timeout=timeout,
     )
     return result.returncode, result.stdout, result.stderr
 
 
 @pytest.fixture
-def fake_opencode(tmp_path, monkeypatch):
+def fake_opencode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[dict[str, Path]]:
     """Create a fake opencode binary that simulates server behavior.
 
     The fake binary:
@@ -83,7 +88,7 @@ def fake_opencode(tmp_path, monkeypatch):
             srv.settimeout(1.0)
             open(marker, "w").close()
             try:
-                while True:
+                while os.path.exists(marker):
                     try:
                         conn, _ = srv.accept()
                         conn.close()
@@ -112,11 +117,12 @@ def fake_opencode(tmp_path, monkeypatch):
     # Put fake binary first in PATH
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ.get('PATH', '')}")
 
-    return {"bin": fake_bin, "marker": marker}
+    yield {"bin": fake_bin, "marker": marker}
+    marker.unlink(missing_ok=True)
 
 
 @pytest.fixture
-def clean_refs(tmp_path, monkeypatch):
+def clean_refs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     """Use temporary files for lock/refs to avoid polluting /tmp."""
     lock_file = tmp_path / "opencode-server.lock"
     refs_file = tmp_path / "opencode-server.refs"
@@ -124,13 +130,17 @@ def clean_refs(tmp_path, monkeypatch):
     # Monkeypatch the module constants when imported, but since we run as
     # subprocess, we need to inject via env. The script reads these from
     # module-level constants, so we'll patch the script's globals via a wrapper.
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
     wrapper = tmp_path / "lifecycle_wrapper.py"
     wrapper.write_text(
         textwrap.dedent(f"""\
         import sys
-        sys.path.insert(0, "{PLUGIN_DIR / 'scripts'}")
+        sys.path.insert(0, "{PLUGIN_DIR / "scripts"}")
         import server_lifecycle
         from pathlib import Path
+        server_lifecycle.OPENCODE_SERVER_PORT = {port}
         server_lifecycle.OPENCODE_LOCK_FILE = Path("{lock_file}")
         server_lifecycle.OPENCODE_REFS_FILE = Path("{refs_file}")
         server_lifecycle.main()
@@ -138,7 +148,7 @@ def clean_refs(tmp_path, monkeypatch):
     )
 
     return {
-        "wrapper": str(wrapper),
+        "wrapper": wrapper,
         "lock_file": lock_file,
         "refs_file": refs_file,
     }
@@ -158,13 +168,12 @@ def run_wrapped(
     if env_extra:
         env.update(env_extra)
 
-    result = subprocess.run(
-        [sys.executable, clean_refs["wrapper"], f"--{action}"],
-        input=hook_input,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
+    result = run_lifecycle_hook(
+        hook_input,
+        action=action,
+        wrapper=Path(clean_refs["wrapper"]),
         env=env,
+        timeout=timeout,
     )
     return result.returncode, result.stdout, result.stderr
 
@@ -172,9 +181,11 @@ def run_wrapped(
 class TestAcquireStartsServer:
     """--acquire should start the server when none is running."""
 
-    def test_acquire_starts_server(self, fake_opencode, clean_refs):
+    @staticmethod
+    @pytest.mark.usefixtures("fake_opencode")
+    def test_acquire_starts_server(clean_refs: dict[str, Path]) -> None:
         """First acquire should start the server and set refcount to 1."""
-        exit_code, stdout, stderr = run_wrapped(clean_refs, "acquire")
+        exit_code, _stdout, stderr = run_wrapped(clean_refs, "acquire")
         assert exit_code == 0
         assert "acquired successfully" in stderr.lower()
 
@@ -183,7 +194,9 @@ class TestAcquireStartsServer:
         assert refs["count"] == 1
         assert refs["pid"] is not None
 
-    def test_acquire_exits_zero_on_success(self, fake_opencode, clean_refs):
+    @staticmethod
+    @pytest.mark.usefixtures("fake_opencode")
+    def test_acquire_exits_zero_on_success(clean_refs: dict[str, Path]) -> None:
         """--acquire should always exit 0 (hooks must not fail the session)."""
         exit_code, _, _ = run_wrapped(clean_refs, "acquire")
         assert exit_code == 0
@@ -192,10 +205,12 @@ class TestAcquireStartsServer:
 class TestReleaseStopsServer:
     """--release after last acquire should stop the server."""
 
-    def test_release_after_single_acquire(self, fake_opencode, clean_refs):
+    @staticmethod
+    @pytest.mark.usefixtures("fake_opencode")
+    def test_release_after_single_acquire(clean_refs: dict[str, Path]) -> None:
         """Single acquire then release should stop server and reset refs."""
         run_wrapped(clean_refs, "acquire")
-        exit_code, stdout, stderr = run_wrapped(clean_refs, "release")
+        exit_code, _stdout, stderr = run_wrapped(clean_refs, "release")
         assert exit_code == 0
         assert "released" in stderr.lower()
 
@@ -203,7 +218,9 @@ class TestReleaseStopsServer:
         assert refs["count"] == 0
         assert refs["pid"] is None
 
-    def test_release_without_acquire(self, fake_opencode, clean_refs):
+    @staticmethod
+    @pytest.mark.usefixtures("fake_opencode")
+    def test_release_without_acquire(clean_refs: dict[str, Path]) -> None:
         """Release without prior acquire should exit cleanly."""
         exit_code, _, _ = run_wrapped(clean_refs, "release")
         assert exit_code == 0
@@ -212,16 +229,21 @@ class TestReleaseStopsServer:
 class TestReferenceCounting:
     """Multiple acquires should keep server alive until last release."""
 
-    def test_multiple_acquires_increment_count(self, fake_opencode, clean_refs):
+    @staticmethod
+    @pytest.mark.usefixtures("fake_opencode")
+    def test_multiple_acquires_increment_count(clean_refs: dict[str, Path]) -> None:
         """Two acquires should set refcount to 2."""
         run_wrapped(clean_refs, "acquire", session_id="session-1")
         run_wrapped(clean_refs, "acquire", session_id="session-2")
 
         refs = json.loads(clean_refs["refs_file"].read_text())
-        assert refs["count"] == 2
+        session_count = 2
+        assert refs["count"] == session_count
         assert refs["pid"] is not None
 
-    def test_partial_release_keeps_server(self, fake_opencode, clean_refs):
+    @staticmethod
+    @pytest.mark.usefixtures("fake_opencode")
+    def test_partial_release_keeps_server(clean_refs: dict[str, Path]) -> None:
         """Releasing one of two acquires should keep server running."""
         run_wrapped(clean_refs, "acquire", session_id="session-1")
         run_wrapped(clean_refs, "acquire", session_id="session-2")
@@ -231,7 +253,9 @@ class TestReferenceCounting:
         assert refs["count"] == 1
         assert refs["pid"] is not None
 
-    def test_last_release_stops_server(self, fake_opencode, clean_refs):
+    @staticmethod
+    @pytest.mark.usefixtures("fake_opencode")
+    def test_last_release_stops_server(clean_refs: dict[str, Path]) -> None:
         """Releasing all acquires should stop the server."""
         run_wrapped(clean_refs, "acquire", session_id="session-1")
         run_wrapped(clean_refs, "acquire", session_id="session-2")
@@ -246,7 +270,10 @@ class TestReferenceCounting:
 class TestMissingOpencode:
     """Graceful handling when opencode binary is not found."""
 
-    def test_acquire_without_opencode(self, clean_refs, monkeypatch):
+    @staticmethod
+    def test_acquire_without_opencode(
+        clean_refs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """--acquire with no opencode binary should exit 0 but show error."""
         # Set PATH to empty dir so opencode won't be found
         monkeypatch.setenv("PATH", "/nonexistent")
@@ -260,7 +287,10 @@ class TestMissingOpencode:
         assert "systemMessage" in stdout
         assert "opencode" in stdout.lower()
 
-    def test_release_without_opencode(self, clean_refs, monkeypatch):
+    @staticmethod
+    def test_release_without_opencode(
+        clean_refs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """--release with no opencode binary should exit 0 gracefully."""
         monkeypatch.setenv("PATH", "/nonexistent")
         monkeypatch.setenv("HOME", "/nonexistent")
@@ -272,43 +302,45 @@ class TestMissingOpencode:
 class TestCliInterface:
     """Test the CLI argument parsing."""
 
-    def test_no_args_fails(self):
+    @staticmethod
+    def test_no_args_fails() -> None:
         """Running without --acquire or --release should fail."""
-        result = subprocess.run(
-            [sys.executable, LIFECYCLE_SCRIPT],
-            input="{}",
-            capture_output=True,
-            text=True,
+        result = run_lifecycle_hook(
+            "{}",
             timeout=5,
         )
         assert result.returncode != 0
 
-    def test_empty_stdin(self, fake_opencode, clean_refs):
+    @staticmethod
+    def test_empty_stdin(
+        fake_opencode: dict[str, Path], clean_refs: dict[str, Path]
+    ) -> None:
         """Empty stdin should be handled gracefully."""
         env = os.environ.copy()
         env["PATH"] = f"{fake_opencode['bin'].parent}:{env.get('PATH', '')}"
 
-        result = subprocess.run(
-            [sys.executable, clean_refs["wrapper"], "--acquire"],
-            input="",
-            capture_output=True,
-            text=True,
-            timeout=15,
+        result = run_lifecycle_hook(
+            "",
+            action="acquire",
+            wrapper=Path(clean_refs["wrapper"]),
             env=env,
+            timeout=15,
         )
         assert result.returncode == 0
 
-    def test_invalid_json_stdin(self, fake_opencode, clean_refs):
+    @staticmethod
+    def test_invalid_json_stdin(
+        fake_opencode: dict[str, Path], clean_refs: dict[str, Path]
+    ) -> None:
         """Invalid JSON on stdin should be handled gracefully."""
         env = os.environ.copy()
         env["PATH"] = f"{fake_opencode['bin'].parent}:{env.get('PATH', '')}"
 
-        result = subprocess.run(
-            [sys.executable, clean_refs["wrapper"], "--acquire"],
-            input="not json",
-            capture_output=True,
-            text=True,
-            timeout=15,
+        result = run_lifecycle_hook(
+            "not json",
+            action="acquire",
+            wrapper=Path(clean_refs["wrapper"]),
             env=env,
+            timeout=15,
         )
         assert result.returncode == 0
