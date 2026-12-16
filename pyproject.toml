@@ -17,8 +17,6 @@ target-version = "py312"
 src = [".", "plugins/oh-no-claudecode/scripts"]
 
 [tool.ruff.lint]
-preview = true
-explicit-preview-rules = true
 select = ["ALL"]
 extend-select = ["CPY001"]
 ignore = ["D203", "D213", "COM812"]
@@ -36,6 +34,13 @@ dev = [
     "pytest>=8.0.0",
     "coverage>=7.10.6",
 ]
+
+[tool.hatch.envs.default]
+features = ["dev"]
+dependencies = ["ruff==0.16.2"]
+
+[tool.hatch.envs.default.scripts]
+lint = "ruff check ."
 
 [tool.coverage.run]
 relative_files = true

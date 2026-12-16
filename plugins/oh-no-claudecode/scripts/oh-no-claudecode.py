@@ -8,12 +8,12 @@ Actions: block (prevent response), notify (warn user), suggest (proactive sugges
 Includes a safety valve that stops blocking after 10 blocks per session.
 """
 
-import datetime
 import hashlib
 import json
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from pathlib import Path
 
 from _subprocess import OPENCODE_SERVER, query_opencode
@@ -71,7 +71,7 @@ MAX_BLOCKS_PER_SESSION = 10
 
 def log(msg: str) -> None:
     """Log to stderr and file. Configure logrotate externally."""
-    timestamp = datetime.datetime.now().astimezone().strftime("%H:%M:%S")
+    timestamp = datetime.now().astimezone().strftime("%H:%M:%S")
     line = f"[oh-no-claudecode {timestamp}] {msg}"
     sys.stderr.write(line + "\n")
     try:
