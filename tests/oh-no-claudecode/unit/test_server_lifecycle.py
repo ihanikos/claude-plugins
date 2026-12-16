@@ -125,7 +125,7 @@ def fake_opencode(
 def clean_refs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     """Isolate the user state and server port for each lifecycle test."""
     monkeypatch.setenv("HOME", str(tmp_path))
-    state = tmp_path / ".local" / "state" / "oh-no-claudecode"
+    state = tmp_path
     lock_file = state / "opencode-server.lock"
     refs_file = state / "opencode-server.refs"
 
@@ -138,6 +138,8 @@ def clean_refs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Pat
         import sys
         sys.path.insert(0, "{PLUGIN_DIR / "scripts"}")
         import server_lifecycle
+        from pathlib import Path
+        server_lifecycle._STATE_DIR = Path({str(state)!r})
         server_lifecycle.OPENCODE_SERVER_PORT = {port}
         server_lifecycle.main()
         """)
@@ -346,3 +348,26 @@ class TestCliInterface:
             timeout=15,
         )
         assert result.returncode == 0
+
+
+@pytest.mark.usefixtures("fake_opencode")
+def test_existing_session_shares_server(clean_refs: dict[str, Path]) -> None:
+    """Count a session acquired by a previous plugin version."""
+    refs = clean_refs["refs_file"]
+    owner = os.getpid()
+    refs.write_text(json.dumps({"pid": owner, "count": 1}))
+    refs.chmod(0o664)
+    code, _, _ = run_wrapped(clean_refs, "acquire")
+    assert code == 0
+    assert json.loads(refs.read_text()) == {"pid": owner, "count": 2}
+
+
+@pytest.mark.usefixtures("fake_opencode")
+def test_reject_linked_state(clean_refs: dict[str, Path], tmp_path: Path) -> None:
+    """Leave the link target untouched when lifecycle state is a symlink."""
+    target = tmp_path / "target"
+    target.write_bytes(b"")
+    clean_refs["refs_file"].symlink_to(target)
+    code, _, _ = run_wrapped(clean_refs, "acquire")
+    assert code != 0
+    assert target.read_bytes() == b""

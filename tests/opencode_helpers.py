@@ -11,12 +11,6 @@ from tests._subprocess import (
     run_oh_no_hook,
 )
 
-PLUGIN_DIR = (
-    Path(__file__).resolve().parent.parent.parent.parent / "plugins/oh-no-claudecode"
-)
-HOOK_SCRIPT = str(PLUGIN_DIR / "scripts/oh-no-claudecode.py")
-CONFIG_FILE = str(PLUGIN_DIR / "scripts/oh-no-claudecode-rules.csv")
-
 
 def create_transcript(messages: list[dict]) -> Path:
     """Create a temporary JSONL transcript file."""

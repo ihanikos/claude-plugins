@@ -15,16 +15,18 @@ import json
 import os
 import signal
 import socket
+import stat
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import TextIO
 
 from _subprocess import TimeoutExpired, find_opencode, launch_opencode_server
 
-# Sessions can have different TMPDIR values while sharing the same server.
-_STATE_DIR = Path.home() / ".local" / "state" / "oh-no-claudecode"
-OPENCODE_LOCK_FILE = _STATE_DIR / "opencode-server.lock"
-OPENCODE_REFS_FILE = _STATE_DIR / "opencode-server.refs"
+# Every plugin version sharing port 4096 must use the original /tmp store.
+_STATE_DIR = Path("/", "tmp")
 OPENCODE_SERVER_PORT = 4096
 
 
@@ -100,19 +102,40 @@ def stop_opencode_server(pid: int) -> None:
         pass
 
 
+@contextmanager
+def _state_file(name: str) -> Iterator[TextIO]:
+    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(_STATE_DIR / name, flags, 0o600)
+    with os.fdopen(fd, "r+", encoding="utf-8") as stream:
+        info = os.fstat(fd)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or info.st_nlink != 1
+            or info.st_mode & 0o002
+        ):
+            msg = f"Unsafe OpenCode lifecycle file: {name}"
+            raise PermissionError(msg)
+        if info.st_mode & 0o077:
+            os.fchmod(fd, 0o600)
+        yield stream
+
+
 def load_refs() -> dict:
-    """Load reference count data."""
-    if OPENCODE_REFS_FILE.exists():
-        try:
-            return json.loads(OPENCODE_REFS_FILE.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            pass
-    return {"count": 0, "pid": None}
+    """Load reference count data while holding the shared lock."""
+    with _state_file("opencode-server.refs") as stream:
+        data = stream.read()
+    try:
+        return json.loads(data)
+    except json.JSONDecodeError:
+        return {"count": 0, "pid": None}
 
 
 def save_refs(refs: dict) -> None:
     """Save reference count data."""
-    OPENCODE_REFS_FILE.write_text(json.dumps(refs), encoding="utf-8")
+    with _state_file("opencode-server.refs") as stream:
+        json.dump(refs, stream)
+        stream.truncate()
 
 
 def opencode_acquire() -> bool:
@@ -121,10 +144,7 @@ def opencode_acquire() -> bool:
     if not opencode_bin:
         return False
 
-    _STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    OPENCODE_LOCK_FILE.touch(exist_ok=True)
-
-    with Path(OPENCODE_LOCK_FILE).open("r+", encoding="utf-8") as lock_file:
+    with _state_file("opencode-server.lock") as lock_file:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
         try:
             refs = load_refs()
@@ -148,10 +168,10 @@ def opencode_acquire() -> bool:
 
 def opencode_release() -> None:
     """Release OpenCode server (stop if last user)."""
-    if not OPENCODE_LOCK_FILE.exists():
+    if not (_STATE_DIR / "opencode-server.lock").exists():
         return
 
-    with Path(OPENCODE_LOCK_FILE).open("r+", encoding="utf-8") as lock_file:
+    with _state_file("opencode-server.lock") as lock_file:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
         try:
             refs = load_refs()

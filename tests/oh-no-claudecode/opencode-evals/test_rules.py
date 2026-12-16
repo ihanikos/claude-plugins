@@ -4,7 +4,8 @@
 import json
 
 import pytest
-from conftest import (
+
+from tests.opencode_helpers import (
     create_config,
     create_transcript,
     run_hook_with_config,

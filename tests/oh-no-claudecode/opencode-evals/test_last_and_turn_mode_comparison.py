@@ -6,7 +6,12 @@ import sys
 from dataclasses import dataclass
 
 import pytest
-from conftest import create_config, create_transcript, run_hook_with_config
+
+from tests.opencode_helpers import (
+    create_config,
+    create_transcript,
+    run_hook_with_config,
+)
 
 pytestmark = [pytest.mark.opencode, pytest.mark.usefixtures("opencode_server")]
 

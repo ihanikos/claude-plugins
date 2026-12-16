@@ -8,11 +8,11 @@ See docs/e2e-testing.md for the full test structure.
 import json
 
 import pytest
-from conftest import create_transcript, run_hook
 
 from tests._subprocess import (
     run_oh_no_hook,
 )
+from tests.opencode_helpers import create_transcript, run_hook
 
 pytestmark = [pytest.mark.opencode, pytest.mark.usefixtures("opencode_server")]
 
