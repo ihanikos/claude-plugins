@@ -104,10 +104,18 @@ def stop_opencode_server(pid: int) -> None:
         pass
 
 
+class LifecycleStateError(Exception):
+    """The shared server state cannot be accessed safely."""
+
+
 @contextmanager
 def _state_file(name: str) -> Iterator[TextIO]:
     flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-    fd = os.open(_STATE_DIR / name, flags, 0o600)
+    try:
+        fd = os.open(_STATE_DIR / name, flags, 0o600)
+    except OSError as exc:
+        msg = f"Cannot safely open OpenCode state: {name}"
+        raise LifecycleStateError(msg) from exc
     with os.fdopen(fd, "r+", encoding="utf-8") as stream:
         info = os.fstat(fd)
         if (
@@ -117,7 +125,7 @@ def _state_file(name: str) -> Iterator[TextIO]:
             or info.st_mode & 0o002
         ):
             msg = f"Unsafe OpenCode lifecycle file: {name}"
-            raise PermissionError(msg)
+            raise LifecycleStateError(msg)
         if info.st_mode & 0o077:
             os.fchmod(fd, 0o600)
         yield stream
@@ -206,7 +214,16 @@ def main() -> None:
 
     session_id = hook_input.get("session_id", "unknown")
 
-    if args.acquire:
+    try:
+        _run_action(session_id, acquire=args.acquire)
+    except LifecycleStateError as exc:
+        log(str(exc))
+        sys.stdout.write(json.dumps({"systemMessage": f"⚠️ {exc}"}) + "\n")
+        sys.exit(1)
+
+
+def _run_action(session_id: str, *, acquire: bool) -> None:
+    if acquire:
         log(f"Acquiring server for session {session_id}")
         ok = opencode_acquire()
         if ok:
@@ -218,13 +235,10 @@ def main() -> None:
             )
             log(error_msg)
             sys.stdout.write(json.dumps({"systemMessage": f"⚠️ {error_msg}"}) + "\n")
-        sys.exit(0)
-
-    if args.release:
+    else:
         log(f"Releasing server for session {session_id}")
         opencode_release()
         log("Server released")
-        sys.exit(0)
 
 
 if __name__ == "__main__":

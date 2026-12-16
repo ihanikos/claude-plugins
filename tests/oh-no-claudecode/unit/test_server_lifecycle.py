@@ -368,6 +368,9 @@ def test_reject_linked_state(clean_refs: dict[str, Path], tmp_path: Path) -> Non
     target = tmp_path / "target"
     target.write_bytes(b"")
     clean_refs["refs_file"].symlink_to(target)
-    code, _, _ = run_wrapped(clean_refs, "acquire")
+    code, output, _ = run_wrapped(clean_refs, "acquire")
     assert code != 0
+    assert json.loads(output) == {
+        "systemMessage": "⚠️ Cannot safely open OpenCode state: opencode-server.refs"
+    }
     assert target.read_bytes() == b""
