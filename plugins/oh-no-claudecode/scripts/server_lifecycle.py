@@ -27,6 +27,7 @@ from _subprocess import TimeoutExpired, find_opencode, launch_opencode_server
 
 # Every plugin version sharing port 4096 must use the original /tmp store.
 _STATE_DIR = Path("/", "tmp")
+_LOCK_NAME = "opencode-server.lock"
 OPENCODE_SERVER_PORT = 4096
 
 
@@ -145,7 +146,7 @@ def opencode_acquire() -> bool:
     if not opencode_bin:
         return False
 
-    with _state_file("opencode-server.lock") as lock_file:
+    with _state_file(_LOCK_NAME) as lock_file:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
         try:
             refs = load_refs()
@@ -169,10 +170,10 @@ def opencode_acquire() -> bool:
 
 def opencode_release() -> None:
     """Release OpenCode server (stop if last user)."""
-    if not (_STATE_DIR / "opencode-server.lock").exists():
+    if not (_STATE_DIR / _LOCK_NAME).exists():
         return
 
-    with _state_file("opencode-server.lock") as lock_file:
+    with _state_file(_LOCK_NAME) as lock_file:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
         try:
             refs = load_refs()
