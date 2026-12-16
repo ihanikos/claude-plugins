@@ -13,6 +13,8 @@ _OH_NO_SCRIPTS = _PLUGIN_ROOT / "oh-no-claudecode/scripts"
 
 def run_bash_output_hook(payload: str, env: dict[str, str]) -> CompletedProcess[str]:
     """Send a test tool payload to the Bash output hook."""
+    if not _BASH_OUTPUT_HOOK.is_file():
+        raise FileNotFoundError(_BASH_OUTPUT_HOOK)
     return _run_fixture(
         [_tool("bash"), str(_BASH_OUTPUT_HOOK)], payload=payload, env=env, timeout=30
     )
@@ -20,6 +22,9 @@ def run_bash_output_hook(payload: str, env: dict[str, str]) -> CompletedProcess[
 
 def run_generated_bash_wrapper(path: Path, *, timeout: float) -> CompletedProcess[str]:
     """Execute the Bash output guard's generated wrapper script."""
+    if path.suffix != ".sh":
+        msg = f"Unexpected Bash wrapper fixture: {path}"
+        raise ValueError(msg)
     return _run_fixture([_tool("bash"), str(path)], timeout=timeout)
 
 
@@ -81,11 +86,14 @@ def run_claude_plugin_fixture(
     plugin_dir: Path,
     prompt: str,
     *,
-    cwd: Path,
+    cwd: Path | None,
     env: dict[str, str],
     timeout: float,
 ) -> CompletedProcess[str]:
     """Run the live plugin scenario with the test's isolated configuration."""
+    if cwd is None:
+        cwd = Path(env["CLAUDE_CONFIG_DIR"]).parent / "claude-cwd"
+        cwd.mkdir(parents=True, exist_ok=True)
     return _run_fixture(
         claude_fixture_argv(plugin_dir, prompt), cwd=cwd, env=env, timeout=timeout
     )
@@ -109,6 +117,9 @@ def _run_fixture(
     timeout: float,
 ) -> CompletedProcess[str]:
     """Capture fixture output and preserve its exit status."""
+    if timeout <= 0:
+        msg = "Fixture timeout must be positive"
+        raise ValueError(msg)
     return run(
         command,
         input=payload,

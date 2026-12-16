@@ -26,7 +26,7 @@ from transcript import (
 )
 
 # OH_NO_CLAUDECODE_CONFIG defaults to ~/.config/oh-no-claudecode/rules.csv
-#   GUARDRAILS_CONFIG: legacy alias for OH_NO_CLAUDECODE_CONFIG
+#   GUARDRAILS_CONFIG: used if OH_NO_CLAUDECODE_CONFIG is unset
 #   OH_NO_CLAUDECODE_MIN_LENGTH: skip 'last' rules for messages shorter than this
 # (default: 50)
 #   OH_NO_CLAUDECODE_BLOCK_COUNT_DIR: directory for session block counts (default:

@@ -70,7 +70,9 @@ def hermetic_claude_env(
     build_claude_env() demonstrably copies a process environment that already
     carries the inherited CLAUDE_CONFIG_DIR and overrides it.
     """
-    return request.getfixturevalue("claude_env")
+    env: dict[str, str] = request.getfixturevalue("claude_env")
+    assert env["CLAUDE_CONFIG_DIR"] != str(outer_claude_config)
+    return env
 
 
 @pytest.mark.needs_claude_cli
@@ -80,9 +82,6 @@ def test_run_claude_does_not_execute_inherited_global_hooks(
     """No hook from any config dir other than the isolated one fires."""
     sentinel_marker = tmp_path / "sentinel-hook-ran"
     _write_outer_settings(outer_claude_config, f"touch {sentinel_marker}")
-
-    # The fixture's env must point at the isolated inner dir, not the outer one.
-    assert hermetic_claude_env["CLAUDE_CONFIG_DIR"] != str(outer_claude_config)
 
     result, _events = run_claude("Say hello", hermetic_claude_env)
 

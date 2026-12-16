@@ -24,6 +24,7 @@ def find_opencode() -> str | None:
 
 OPENCODE_BIN = find_opencode()
 OPENCODE_SERVER = "http://127.0.0.1:4096"
+_MAX_PORT = 65535
 
 
 def query_opencode(prompt: str) -> str | None:
@@ -53,6 +54,9 @@ def query_opencode(prompt: str) -> str | None:
 
 def launch_opencode_server(binary: str, port: int) -> subprocess.Popen[bytes]:
     """Start the OpenCode server detached from the hook process."""
+    if not 1 <= port <= _MAX_PORT:
+        msg = f"Invalid server port: {port}"
+        raise ValueError(msg)
     return subprocess.Popen(
         [binary, "serve", "--port", str(port)],
         stdout=subprocess.DEVNULL,

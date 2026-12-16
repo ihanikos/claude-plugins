@@ -33,6 +33,7 @@ OPENCODE_SERVER_PORT = 4096
 def log(msg: str) -> None:
     """Log to stderr."""
     sys.stderr.write(f"[server_lifecycle] {msg}" + "\n")
+    sys.stderr.flush()
 
 
 def is_server_running(pid: int | None) -> bool:

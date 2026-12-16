@@ -16,18 +16,12 @@ from server_lifecycle import (
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     """Register the OpenCode opt-out for interactive runs."""
-    parser.addoption(
+    group = parser.getgroup("oh-no-claudecode")
+    group.addoption(
         "--skip-opencode",
         action="store_true",
         default=False,
         help="Skip tests that require OpenCode service",
-    )
-
-
-def pytest_configure(config: pytest.Config) -> None:
-    """Register the OpenCode evaluation marker."""
-    config.addinivalue_line(
-        "markers", "opencode: marks tests as requiring OpenCode service"
     )
 
 

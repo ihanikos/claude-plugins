@@ -125,9 +125,6 @@ def run_claude(
     picked up from the inherited working directory; pass cwd to override.
     Returns (subprocess.CompletedProcess, list of parsed JSON events).
     """
-    if cwd is None:
-        cwd = Path(claude_env["CLAUDE_CONFIG_DIR"]).parent / "claude-cwd"
-        cwd.mkdir(parents=True, exist_ok=True)
     result = run_claude_plugin_fixture(
         PLUGIN_DIR,
         prompt,
