@@ -16,14 +16,15 @@ import os
 import signal
 import socket
 import sys
-import tempfile
 import time
 from pathlib import Path
 
 from _subprocess import TimeoutExpired, find_opencode, launch_opencode_server
 
-OPENCODE_LOCK_FILE = Path(tempfile.gettempdir()) / "opencode-server.lock"
-OPENCODE_REFS_FILE = Path(tempfile.gettempdir()) / "opencode-server.refs"
+# Sessions can have different TMPDIR values while sharing the same server.
+_STATE_DIR = Path.home() / ".local" / "state" / "oh-no-claudecode"
+OPENCODE_LOCK_FILE = _STATE_DIR / "opencode-server.lock"
+OPENCODE_REFS_FILE = _STATE_DIR / "opencode-server.refs"
 OPENCODE_SERVER_PORT = 4096
 
 
@@ -120,6 +121,7 @@ def opencode_acquire() -> bool:
     if not opencode_bin:
         return False
 
+    _STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     OPENCODE_LOCK_FILE.touch(exist_ok=True)
 
     with Path(OPENCODE_LOCK_FILE).open("r+", encoding="utf-8") as lock_file:

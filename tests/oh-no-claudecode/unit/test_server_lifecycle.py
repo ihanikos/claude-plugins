@@ -123,13 +123,12 @@ def fake_opencode(
 
 @pytest.fixture
 def clean_refs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
-    """Use temporary files for lock/refs to avoid polluting /tmp."""
-    lock_file = tmp_path / "opencode-server.lock"
-    refs_file = tmp_path / "opencode-server.refs"
+    """Isolate the user state and server port for each lifecycle test."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    state = tmp_path / ".local" / "state" / "oh-no-claudecode"
+    lock_file = state / "opencode-server.lock"
+    refs_file = state / "opencode-server.refs"
 
-    # Monkeypatch the module constants when imported, but since we run as
-    # subprocess, we need to inject via env. The script reads these from
-    # module-level constants, so we'll patch the script's globals via a wrapper.
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -139,10 +138,7 @@ def clean_refs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Pat
         import sys
         sys.path.insert(0, "{PLUGIN_DIR / "scripts"}")
         import server_lifecycle
-        from pathlib import Path
         server_lifecycle.OPENCODE_SERVER_PORT = {port}
-        server_lifecycle.OPENCODE_LOCK_FILE = Path("{lock_file}")
-        server_lifecycle.OPENCODE_REFS_FILE = Path("{refs_file}")
         server_lifecycle.main()
         """)
     )
@@ -243,11 +239,17 @@ class TestReferenceCounting:
 
     @staticmethod
     @pytest.mark.usefixtures("fake_opencode")
-    def test_partial_release_keeps_server(clean_refs: dict[str, Path]) -> None:
-        """Releasing one of two acquires should keep server running."""
-        run_wrapped(clean_refs, "acquire", session_id="session-1")
-        run_wrapped(clean_refs, "acquire", session_id="session-2")
-        run_wrapped(clean_refs, "release", session_id="session-1")
+    def test_partial_release_keeps_server(
+        clean_refs: dict[str, Path], tmp_path: Path
+    ) -> None:
+        """Keep the second session alive across distinct temporary directories."""
+        first = tmp_path / "one"
+        second = tmp_path / "two"
+        first.mkdir()
+        second.mkdir()
+        run_wrapped(clean_refs, "acquire", "session-1", {"TMPDIR": str(first)})
+        run_wrapped(clean_refs, "acquire", "session-2", {"TMPDIR": str(second)})
+        run_wrapped(clean_refs, "release", "session-1", {"TMPDIR": str(first)})
 
         refs = json.loads(clean_refs["refs_file"].read_text())
         assert refs["count"] == 1
